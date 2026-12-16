@@ -1,6 +1,6 @@
 # FlowPay – Peer-to-Peer Digital Wallet
 
-A secure peer-to-peer digital wallet application built using **Java, Spring Boot, and PostgreSQL**, enabling users to manage wallets, transfer funds, and track transactions. FlowPay focuses on reliable payment processing, balance validation, user authentication, and persistent financial record management through RESTful APIs.
+A peer-to-peer digital wallet built with Java, Spring Boot, and PostgreSQL, featuring secure user authentication, wallet management, and fund transfers. Implements balance validation, transaction processing, and persistent transaction records through REST APIs to ensure reliable and consistent payment operations.
 
 ##  Features
 
