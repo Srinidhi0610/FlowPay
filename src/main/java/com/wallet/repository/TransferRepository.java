@@ -2,6 +2,7 @@ package com.wallet.repository;
 
 import com.wallet.entity.Transfer;
 import com.wallet.entity.TransferStatus;
+import com.wallet.entity.TransferType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -9,6 +10,8 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -41,4 +44,54 @@ public interface TransferRepository extends JpaRepository<Transfer, Long> {
      */
     @Query("SELECT t FROM Transfer t WHERE t.senderWallet.owner.id = :userId OR t.recipientWallet.owner.id = :userId")
     Page<Transfer> findByUserId(@Param("userId") Long userId, Pageable pageable);
+
+    boolean existsByReversalOfTransferId(Long originalTransferId);
+
+    Optional<Transfer> findByReversalOfTransferId(Long originalTransferId);
+
+    @Query("""
+            SELECT COUNT(t) FROM Transfer t
+            WHERE t.senderWallet.id = :senderWalletId
+              AND t.transferType = :transferType
+              AND t.createdAt >= :since
+            """)
+    long countRecentBySenderWallet(
+            @Param("senderWalletId") Long senderWalletId,
+            @Param("transferType") TransferType transferType,
+            @Param("since") Instant since);
+
+    @Query("""
+            SELECT COUNT(t) FROM Transfer t
+            WHERE t.senderWallet.id = :senderWalletId
+              AND t.recipientWallet.id = :recipientWalletId
+              AND t.transferType = :transferType
+              AND t.createdAt >= :since
+            """)
+    long countRecentBySenderAndRecipient(
+            @Param("senderWalletId") Long senderWalletId,
+            @Param("recipientWalletId") Long recipientWalletId,
+            @Param("transferType") TransferType transferType,
+            @Param("since") Instant since);
+
+    @Query("""
+            SELECT COALESCE(SUM(t.amount), 0) FROM Transfer t
+            WHERE t.senderWallet.id = :senderWalletId
+              AND t.transferType = :transferType
+              AND t.status IN (com.wallet.entity.TransferStatus.COMPLETED, com.wallet.entity.TransferStatus.FLAGGED)
+              AND t.createdAt >= :since
+            """)
+    BigDecimal sumRecentOutgoingBySenderWallet(
+            @Param("senderWalletId") Long senderWalletId,
+            @Param("transferType") TransferType transferType,
+            @Param("since") Instant since);
+
+    @Query("""
+            SELECT COUNT(t) FROM Transfer t
+            WHERE t.senderWallet.id = :senderWalletId
+              AND t.status = com.wallet.entity.TransferStatus.FAILED
+              AND t.createdAt >= :since
+            """)
+    long countRecentFailedBySenderWallet(
+            @Param("senderWalletId") Long senderWalletId,
+            @Param("since") Instant since);
 }

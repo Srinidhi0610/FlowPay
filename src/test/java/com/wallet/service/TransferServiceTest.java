@@ -6,6 +6,7 @@ import com.wallet.entity.*;
 import com.wallet.exception.*;
 import com.wallet.repository.LedgerEntryRepository;
 import com.wallet.repository.TransferRepository;
+import com.wallet.repository.TransferStatusHistoryRepository;
 import com.wallet.repository.UserRepository;
 import com.wallet.repository.WalletRepository;
 import org.junit.jupiter.api.AfterEach;
@@ -40,6 +41,12 @@ class TransferServiceTest {
     @Autowired
     private LedgerEntryRepository ledgerEntryRepository;
 
+    @Autowired
+    private TransferStatusHistoryRepository statusHistoryRepository;
+
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
     private User alice;
     private User bob;
     private Wallet aliceWallet;
@@ -62,10 +69,14 @@ class TransferServiceTest {
     }
 
     private void cleanupData() {
-        ledgerEntryRepository.deleteAll();
-        transferRepository.deleteAll();
-        walletRepository.deleteAll();
-        userRepository.deleteAll();
+        jdbcTemplate.execute("DELETE FROM ledger_entries");
+        jdbcTemplate.execute("DELETE FROM fraud_cases");
+        jdbcTemplate.execute("DELETE FROM transfer_status_history");
+        jdbcTemplate.execute("DELETE FROM transfers");
+        jdbcTemplate.execute("DELETE FROM reconciliation_discrepancies");
+        jdbcTemplate.execute("DELETE FROM reconciliation_runs");
+        jdbcTemplate.execute("DELETE FROM wallets");
+        jdbcTemplate.execute("DELETE FROM users");
     }
 
     @Test
@@ -246,9 +257,12 @@ class TransferServiceTest {
         // Second execution with same payload and key
         TransferResponse secondResponse = transferService.transfer(request);
 
-        // Responses must match
+        // Responses must match (DB timestamps have microsecond precision)
         assertEquals(firstResponse.id(), secondResponse.id());
-        assertEquals(firstResponse.createdAt(), secondResponse.createdAt());
+        assertEquals(
+                firstResponse.createdAt().truncatedTo(java.time.temporal.ChronoUnit.MICROS),
+                secondResponse.createdAt().truncatedTo(java.time.temporal.ChronoUnit.MICROS)
+        );
 
         // Balances must be deducted only ONCE
         Wallet updatedAlice = walletRepository.findById(aliceWallet.getId()).orElseThrow();

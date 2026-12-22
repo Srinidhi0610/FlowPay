@@ -1,0 +1,24 @@
+package com.wallet.entity;
+
+/**
+ * Standardized actions captured in the immutable audit log.
+ */
+public enum AuditAction {
+    USER_REGISTERED,
+    LOGIN_SUCCESS,
+    LOGIN_FAILURE,
+    WALLET_CREATED,
+    DEMO_DEPOSIT,
+    TRANSFER_COMPLETED,
+    TRANSFER_FAILED,
+    TRANSFER_REVERSED,
+    TRANSFER_FLAGGED,
+    FRAUD_CASE_APPROVED,
+    FRAUD_CASE_REJECTED,
+    RECONCILIATION_RUN,
+    DISCREPANCY_UPDATED,
+    ADJUSTMENT_POSTED,
+    ROLE_CHANGED,
+    ADMIN_ACTION,
+    UNAUTHORIZED_ACCESS
+}

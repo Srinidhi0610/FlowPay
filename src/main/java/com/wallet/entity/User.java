@@ -17,7 +17,8 @@ import java.util.Objects;
                 @UniqueConstraint(name = "uk_users_email", columnNames = "email")
         },
         indexes = {
-                @Index(name = "idx_users_email", columnList = "email")
+                @Index(name = "idx_users_email", columnList = "email"),
+                @Index(name = "idx_users_role", columnList = "role")
         }
 )
 public class User {
@@ -42,25 +43,37 @@ public class User {
     @Column(name = "password_hash", nullable = false, length = 255)
     private String passwordHash;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "role", nullable = false, length = 30)
+    private Role role = Role.CUSTOMER;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
-    @OneToMany(mappedBy = "owner", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
+    @OneToMany(mappedBy = "owner", fetch = FetchType.LAZY)
     private List<Wallet> wallets = new ArrayList<>();
 
     public User() {
     }
 
     public User(String name, String email, String passwordHash) {
+        this(name, email, passwordHash, Role.CUSTOMER);
+    }
+
+    public User(String name, String email, String passwordHash, Role role) {
         this.name = name;
         this.email = email;
         this.passwordHash = passwordHash;
+        this.role = role != null ? role : Role.CUSTOMER;
     }
 
     @PrePersist
     protected void onCreate() {
         if (this.createdAt == null) {
             this.createdAt = Instant.now();
+        }
+        if (this.role == null) {
+            this.role = Role.CUSTOMER;
         }
     }
 
@@ -94,6 +107,14 @@ public class User {
 
     public void setPasswordHash(String passwordHash) {
         this.passwordHash = passwordHash;
+    }
+
+    public Role getRole() {
+        return role != null ? role : Role.CUSTOMER;
+    }
+
+    public void setRole(Role role) {
+        this.role = role != null ? role : Role.CUSTOMER;
     }
 
     public Instant getCreatedAt() {

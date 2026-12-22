@@ -73,8 +73,9 @@ class JpaRepositoryIntegrationTest {
         Wallet senderWallet = entityManager.persist(new Wallet(sender, "USD", new BigDecimal("1000.0000")));
         Wallet recipientWallet = entityManager.persist(new Wallet(recipient, "USD", new BigDecimal("200.0000")));
 
-        Transfer transfer = new Transfer(senderWallet, recipientWallet, new BigDecimal("120.0000"), "USD", TransferStatus.COMPLETED, "key-unique-789");
-        transferRepository.save(transfer);
+        Transfer transfer = transferRepository.saveAndFlush(
+                new Transfer(senderWallet, recipientWallet, new BigDecimal("120.0000"), "USD", TransferStatus.COMPLETED, "key-unique-789")
+        );
 
         // Found with matching sender wallet ID and key
         Optional<Transfer> found = transferRepository.findBySenderWalletIdAndIdempotencyKey(senderWallet.getId(), "key-unique-789");

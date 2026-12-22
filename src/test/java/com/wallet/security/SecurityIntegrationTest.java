@@ -3,7 +3,11 @@ package com.wallet.security;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wallet.dto.LoginRequest;
 import com.wallet.dto.RegisterRequest;
+import com.wallet.repository.LedgerEntryRepository;
+import com.wallet.repository.TransferRepository;
+import com.wallet.repository.TransferStatusHistoryRepository;
 import com.wallet.repository.UserRepository;
+import com.wallet.repository.WalletRepository;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,12 +45,34 @@ class SecurityIntegrationTest {
     @Autowired
     private UserRepository userRepository;
 
+    @Autowired
+    private WalletRepository walletRepository;
+
+    @Autowired
+    private TransferRepository transferRepository;
+
+    @Autowired
+    private LedgerEntryRepository ledgerEntryRepository;
+
+    @Autowired
+    private TransferStatusHistoryRepository statusHistoryRepository;
+
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
     @Value("${jwt.secret}")
     private String jwtSecret;
 
     @BeforeEach
     void cleanUp() {
-        userRepository.deleteAll();
+        jdbcTemplate.execute("DELETE FROM ledger_entries");
+        jdbcTemplate.execute("DELETE FROM fraud_cases");
+        jdbcTemplate.execute("DELETE FROM transfer_status_history");
+        jdbcTemplate.execute("DELETE FROM transfers");
+        jdbcTemplate.execute("DELETE FROM reconciliation_discrepancies");
+        jdbcTemplate.execute("DELETE FROM reconciliation_runs");
+        jdbcTemplate.execute("DELETE FROM wallets");
+        jdbcTemplate.execute("DELETE FROM users");
     }
 
     @Test

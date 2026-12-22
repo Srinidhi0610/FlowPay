@@ -9,6 +9,11 @@ import { Dashboard } from './pages/Dashboard'
 import { SendMoney } from './pages/SendMoney'
 import { Transactions } from './pages/Transactions'
 import { Profile } from './pages/Profile'
+import { Ledger } from './pages/Ledger'
+import { FraudManagement } from './pages/FraudManagement'
+import { Reconciliation } from './pages/Reconciliation'
+import { AuditLogs } from './pages/AuditLogs'
+import { AdminUsers } from './pages/AdminUsers'
 
 function App() {
   return (
@@ -22,41 +27,48 @@ function App() {
               <Route path="/login" element={<Login />} />
               <Route path="/register" element={<Register />} />
 
-              {/* Protected Routes */}
+              {/* Authenticated Routes */}
+              <Route path="/" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+              <Route path="/send" element={<ProtectedRoute><SendMoney /></ProtectedRoute>} />
+              <Route path="/transactions" element={<ProtectedRoute><Transactions /></ProtectedRoute>} />
+              <Route path="/ledger" element={<ProtectedRoute><Ledger /></ProtectedRoute>} />
+              <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
+
+              {/* Role-Protected Oversight & Administration Routes */}
               <Route
-                path="/"
+                path="/fraud"
                 element={
-                  <ProtectedRoute>
-                    <Dashboard />
+                  <ProtectedRoute allowedRoles={['ADMIN', 'COMPLIANCE_ANALYST', 'AUDITOR']}>
+                    <FraudManagement />
                   </ProtectedRoute>
                 }
               />
               <Route
-                path="/send"
+                path="/reconciliation"
                 element={
-                  <ProtectedRoute>
-                    <SendMoney />
+                  <ProtectedRoute allowedRoles={['ADMIN', 'COMPLIANCE_ANALYST', 'AUDITOR']}>
+                    <Reconciliation />
                   </ProtectedRoute>
                 }
               />
               <Route
-                path="/transactions"
+                path="/audit"
                 element={
-                  <ProtectedRoute>
-                    <Transactions />
+                  <ProtectedRoute allowedRoles={['ADMIN', 'COMPLIANCE_ANALYST', 'AUDITOR']}>
+                    <AuditLogs />
                   </ProtectedRoute>
                 }
               />
               <Route
-                path="/profile"
+                path="/admin/users"
                 element={
-                  <ProtectedRoute>
-                    <Profile />
+                  <ProtectedRoute allowedRoles={['ADMIN']}>
+                    <AdminUsers />
                   </ProtectedRoute>
                 }
               />
 
-              {/* Fallback Catch-all */}
+              {/* Fallback */}
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </main>

@@ -60,4 +60,17 @@ export const transferService = {
       method: 'GET',
     })
   },
+
+  async getTransferHistory(transferId) {
+    return await apiRequest(`/transfers/${transferId}/history`, {
+      method: 'GET',
+    })
+  },
+
+  async reverseTransfer(transferId, reason) {
+    return await apiRequest(`/transfers/${transferId}/reverse`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    })
+  },
 }

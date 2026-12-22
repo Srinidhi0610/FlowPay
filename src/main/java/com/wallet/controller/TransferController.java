@@ -1,7 +1,9 @@
 package com.wallet.controller;
 
+import com.wallet.dto.ReversalRequest;
 import com.wallet.dto.TransferRequest;
 import com.wallet.dto.TransferResponse;
+import com.wallet.dto.TransferStatusHistoryResponse;
 import com.wallet.exception.InvalidCredentialsException;
 import com.wallet.security.UserPrincipal;
 import com.wallet.service.TransferService;
@@ -10,8 +12,11 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/transfers")
@@ -64,5 +69,28 @@ public class TransferController {
 
         Page<TransferResponse> response = transferService.getUserTransfers(principal.getId(), pageRequest);
         return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/{id}/reverse")
+    @PreAuthorize("hasAnyRole('ADMIN', 'COMPLIANCE_ANALYST')")
+    public ResponseEntity<TransferResponse> reverseTransfer(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable("id") Long id,
+            @Valid @RequestBody ReversalRequest request) {
+        if (principal == null) {
+            throw new InvalidCredentialsException("Unauthenticated request");
+        }
+        TransferResponse response = transferService.reverseTransfer(principal.getId(), id, request);
+        return ResponseEntity.ok(response);
+    }
+
+    @GetMapping("/{id}/history")
+    public ResponseEntity<List<TransferStatusHistoryResponse>> getTransferHistory(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable("id") Long id) {
+        if (principal == null) {
+            throw new InvalidCredentialsException("Unauthenticated request");
+        }
+        return ResponseEntity.ok(transferService.getTransferHistory(principal.getId(), principal.getRole(), id));
     }
 }

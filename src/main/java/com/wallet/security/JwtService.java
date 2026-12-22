@@ -1,5 +1,6 @@
 package com.wallet.security;
 
+import com.wallet.entity.Role;
 import com.wallet.entity.User;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
@@ -44,10 +45,13 @@ public class JwtService {
         Instant now = Instant.now();
         Instant expiry = now.plusMillis(expirationMs);
 
+        Role role = user.getRole() != null ? user.getRole() : Role.CUSTOMER;
+
         return Jwts.builder()
                 .subject(String.valueOf(user.getId()))
                 .claim("email", user.getEmail())
                 .claim("name", user.getName())
+                .claim("role", role.name())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(expiry))
                 .signWith(signingKey)
@@ -74,6 +78,18 @@ public class JwtService {
 
     public String extractEmail(String token) {
         return extractAllClaims(token).get("email", String.class);
+    }
+
+    public Role extractRole(String token) {
+        String roleClaim = extractAllClaims(token).get("role", String.class);
+        if (roleClaim == null || roleClaim.isBlank()) {
+            return Role.CUSTOMER;
+        }
+        try {
+            return Role.valueOf(roleClaim.trim().toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
     }
 
     public Claims extractAllClaims(String token) {
