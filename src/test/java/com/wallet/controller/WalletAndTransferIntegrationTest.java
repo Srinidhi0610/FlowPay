@@ -8,6 +8,7 @@ import com.wallet.entity.User;
 import com.wallet.entity.Wallet;
 import com.wallet.repository.LedgerEntryRepository;
 import com.wallet.repository.TransferRepository;
+import com.wallet.repository.TransferStatusHistoryRepository;
 import com.wallet.repository.UserRepository;
 import com.wallet.repository.WalletRepository;
 import com.wallet.security.JwtService;
@@ -53,6 +54,12 @@ class WalletAndTransferIntegrationTest {
     private LedgerEntryRepository ledgerEntryRepository;
 
     @Autowired
+    private TransferStatusHistoryRepository statusHistoryRepository;
+
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
+    @Autowired
     private PasswordEncoder passwordEncoder;
 
     @Autowired
@@ -71,10 +78,14 @@ class WalletAndTransferIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        ledgerEntryRepository.deleteAll();
-        transferRepository.deleteAll();
-        walletRepository.deleteAll();
-        userRepository.deleteAll();
+        jdbcTemplate.execute("DELETE FROM ledger_entries");
+        jdbcTemplate.execute("DELETE FROM fraud_cases");
+        jdbcTemplate.execute("DELETE FROM transfer_status_history");
+        jdbcTemplate.execute("DELETE FROM transfers");
+        jdbcTemplate.execute("DELETE FROM reconciliation_discrepancies");
+        jdbcTemplate.execute("DELETE FROM reconciliation_runs");
+        jdbcTemplate.execute("DELETE FROM wallets");
+        jdbcTemplate.execute("DELETE FROM users");
 
         alice = userRepository.save(new User("Alice", "alice.api@example.com", passwordEncoder.encode("Password123!")));
         bob = userRepository.save(new User("Bob", "bob.api@example.com", passwordEncoder.encode("Password123!")));

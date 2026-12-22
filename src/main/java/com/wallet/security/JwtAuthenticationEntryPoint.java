@@ -1,6 +1,7 @@
 package com.wallet.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.wallet.config.RequestCorrelationFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
@@ -35,6 +36,10 @@ public class JwtAuthenticationEntryPoint implements AuthenticationEntryPoint {
         body.put("status", HttpStatus.UNAUTHORIZED.value());
         body.put("error", HttpStatus.UNAUTHORIZED.getReasonPhrase());
         body.put("message", "Full authentication is required to access this resource");
+        String correlationId = RequestCorrelationFilter.getCurrentCorrelationId();
+        if (correlationId != null) {
+            body.put("correlationId", correlationId);
+        }
 
         response.getWriter().write(objectMapper.writeValueAsString(body));
     }

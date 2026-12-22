@@ -178,20 +178,24 @@ export function SendMoney() {
             style={{
               fontFamily: 'var(--font-mono)',
               fontSize: '0.72rem',
-              color: 'var(--lime)',
+              color: completedTransfer.status === 'FLAGGED' ? 'var(--coral)' : 'var(--lime)',
               letterSpacing: '0.1em',
               textTransform: 'uppercase',
               marginBottom: '0.35rem',
             }}
           >
-            DOUBLE-ENTRY COMMIT CONFIRMED
+            {completedTransfer.status === 'FLAGGED'
+              ? 'HELD FOR COMPLIANCE REVIEW'
+              : 'DOUBLE-ENTRY COMMIT CONFIRMED'}
           </div>
 
           <h2 style={{ fontSize: '1.85rem', fontWeight: 800, color: 'var(--ivory)' }}>
-            Transfer Settled
+            {completedTransfer.status === 'FLAGGED' ? 'Transfer Flagged' : 'Transfer Settled'}
           </h2>
           <p style={{ color: 'var(--muted)', fontSize: '0.88rem', marginTop: '0.25rem' }}>
-            Funds moved atomically across locked ledger partitions
+            {completedTransfer.status === 'FLAGGED'
+              ? 'No funds have been moved. A compliance analyst will review and approve or reject this transfer.'
+              : 'Funds moved atomically across locked ledger partitions'}
           </p>
 
           <div

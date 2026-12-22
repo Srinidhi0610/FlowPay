@@ -5,7 +5,9 @@ import com.wallet.dto.DemoDepositRequest;
 import com.wallet.dto.WalletResponse;
 import com.wallet.entity.*;
 import com.wallet.exception.DuplicateWalletException;
+import com.wallet.exception.FeatureDisabledException;
 import com.wallet.exception.IdempotencyConflictException;
+import com.wallet.exception.InsufficientBalanceException;
 import com.wallet.exception.InvalidTransferAmountException;
 import com.wallet.exception.UnauthorizedAccessException;
 import com.wallet.exception.WalletNotFoundException;
@@ -13,7 +15,12 @@ import com.wallet.repository.LedgerEntryRepository;
 import com.wallet.repository.TransferRepository;
 import com.wallet.repository.UserRepository;
 import com.wallet.repository.WalletRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,12 +29,15 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
 @Service
 public class WalletService {
+
+    private static final Logger log = LoggerFactory.getLogger(WalletService.class);
 
     public static final String DEMO_FAUCET_EMAIL = "demo.faucet@system.local";
     public static final String DEMO_FAUCET_NAME = "Demo Treasury Faucet";
@@ -37,20 +47,36 @@ public class WalletService {
     private final UserRepository userRepository;
     private final TransferRepository transferRepository;
     private final LedgerEntryRepository ledgerEntryRepository;
+    private final AuditService auditService;
+    private final Environment environment;
+    private final boolean demoDepositEnabled;
 
     public WalletService(WalletRepository walletRepository, UserRepository userRepository) {
-        this(walletRepository, userRepository, null, null);
+        this(walletRepository, userRepository, null, null, null, null, true);
+    }
+
+    public WalletService(WalletRepository walletRepository,
+                         UserRepository userRepository,
+                         TransferRepository transferRepository,
+                         LedgerEntryRepository ledgerEntryRepository) {
+        this(walletRepository, userRepository, transferRepository, ledgerEntryRepository, null, null, true);
     }
 
     @Autowired
     public WalletService(WalletRepository walletRepository,
                          UserRepository userRepository,
                          TransferRepository transferRepository,
-                         LedgerEntryRepository ledgerEntryRepository) {
+                         LedgerEntryRepository ledgerEntryRepository,
+                         @Autowired(required = false) AuditService auditService,
+                         @Autowired(required = false) Environment environment,
+                         @Value("${app.demo.deposit-enabled:true}") boolean demoDepositEnabled) {
         this.walletRepository = walletRepository;
         this.userRepository = userRepository;
         this.transferRepository = transferRepository;
         this.ledgerEntryRepository = ledgerEntryRepository;
+        this.auditService = auditService;
+        this.environment = environment;
+        this.demoDepositEnabled = demoDepositEnabled;
     }
 
     @Transactional
@@ -83,6 +109,20 @@ public class WalletService {
                     "A wallet with currency '%s' already exists for this user", normalizedCurrency
             ));
         }
+
+        if (auditService != null) {
+            auditService.record(
+                    userId,
+                    AuditAction.WALLET_CREATED,
+                    "WALLET",
+                    String.valueOf(wallet.getId()),
+                    "SUCCESS",
+                    null,
+                    Map.of("currency", wallet.getCurrency(), "balance", wallet.getBalance().toPlainString()),
+                    "Wallet created with zero starting balance"
+            );
+        }
+        log.info("Wallet created walletId={} userId={} currency={}", wallet.getId(), userId, wallet.getCurrency());
 
         return WalletResponse.fromEntity(wallet);
     }
@@ -127,6 +167,7 @@ public class WalletService {
      */
     @Transactional
     public WalletResponse depositDemoFunds(Long authenticatedUserId, Long walletId, DemoDepositRequest request) {
+        assertDemoDepositAllowed();
         if (transferRepository == null || ledgerEntryRepository == null) {
             throw new IllegalStateException("Transfer and LedgerEntry repositories must be configured for deposit operations");
         }
@@ -254,10 +295,15 @@ public class WalletService {
             }
         }
 
-        // Ensure treasury faucet has sufficient funds to disburse
+        // Ensure treasury faucet has sufficient funds to disburse.
+        // Never mutate balance directly without a matching double-entry ledger record.
         if (lockedFaucetWallet.getBalance().compareTo(depositAmount) < 0) {
-            lockedFaucetWallet.setBalance(lockedFaucetWallet.getBalance().add(INITIAL_TREASURY_BALANCE));
+            throw new InsufficientBalanceException(
+                    "Treasury faucet has insufficient liquidity to fulfill this demo deposit"
+            );
         }
+
+        BigDecimal userBalanceBefore = lockedUserWallet.getBalance();
 
         // Execute double-entry transfer
         lockedFaucetWallet.setBalance(lockedFaucetWallet.getBalance().subtract(depositAmount));
@@ -274,6 +320,8 @@ public class WalletService {
                 TransferStatus.COMPLETED,
                 idempotencyKey
         );
+        transfer.setTransferType(TransferType.DEPOSIT);
+        transfer.setDescription("Demo treasury deposit");
         Transfer savedTransfer = transferRepository.save(transfer);
 
         LedgerEntry debitEntry = new LedgerEntry(
@@ -281,19 +329,48 @@ public class WalletService {
                 lockedFaucetWallet,
                 LedgerEntryType.DEBIT,
                 depositAmount,
-                currency
+                currency,
+                lockedFaucetWallet.getBalance()
         );
         LedgerEntry creditEntry = new LedgerEntry(
                 savedTransfer,
                 lockedUserWallet,
                 LedgerEntryType.CREDIT,
                 depositAmount,
-                currency
+                currency,
+                lockedUserWallet.getBalance()
         );
 
         ledgerEntryRepository.save(debitEntry);
         ledgerEntryRepository.save(creditEntry);
 
+        if (auditService != null) {
+            auditService.record(
+                    authenticatedUserId,
+                    AuditAction.DEMO_DEPOSIT,
+                    "WALLET",
+                    String.valueOf(savedUserWallet.getId()),
+                    "SUCCESS",
+                    Map.of("balance", userBalanceBefore.toPlainString(), "currency", currency),
+                    Map.of(
+                            "balance", savedUserWallet.getBalance().toPlainString(),
+                            "currency", currency,
+                            "transferId", savedTransfer.getId(),
+                            "amount", depositAmount.toPlainString()
+                    ),
+                    "Demo deposit credited via double-entry transfer"
+            );
+        }
+        log.info("Demo deposit completed transferId={} walletId={} userId={} amount={} currency={}",
+                savedTransfer.getId(), savedUserWallet.getId(), authenticatedUserId, depositAmount, currency);
+
         return WalletResponse.fromEntity(savedUserWallet);
+    }
+
+    private void assertDemoDepositAllowed() {
+        boolean isProdProfile = environment != null && environment.acceptsProfiles(Profiles.of("prod"));
+        if (!demoDepositEnabled || isProdProfile) {
+            throw new FeatureDisabledException("Demo deposit functionality is disabled in this environment");
+        }
     }
 }

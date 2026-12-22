@@ -1,6 +1,9 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useAuth } from '../context/useAuth'
 import { transferService } from '../services/transferService'
 import { walletService } from '../services/walletService'
+import { ledgerService } from '../services/ledgerService'
+import { auditService } from '../services/auditService'
 import { Pagination } from '../components/Pagination'
 import { formatCurrency, formatDateTime } from '../utils/formatters'
 import {
@@ -12,20 +15,30 @@ import {
   ShieldCheck,
   ExternalLink,
   X,
+  RotateCcw,
 } from 'lucide-react'
 
 export function Transactions() {
+  const { user } = useAuth()
+  const role = user?.role || 'CUSTOMER'
+  const isOversight = role === 'ADMIN' || role === 'COMPLIANCE_ANALYST' || role === 'AUDITOR'
+  const canReverse = role === 'ADMIN' || role === 'COMPLIANCE_ANALYST'
+
   const [transfers, setTransfers] = useState([])
   const [wallets, setWallets] = useState([])
   const [page, setPage] = useState(0)
   const size = 15
   const [totalPages, setTotalPages] = useState(0)
   const [totalElements, setTotalElements] = useState(0)
-  const [filterDirection, setFilterDirection] = useState('ALL') // 'ALL' | 'INCOMING' | 'OUTGOING'
+  const [filterDirection, setFilterDirection] = useState('ALL')
 
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState(null)
   const [selectedTx, setSelectedTx] = useState(null)
+  const [txLedger, setTxLedger] = useState(null)
+  const [txHistory, setTxHistory] = useState([])
+  const [reverseReason, setReverseReason] = useState('')
+  const [isReversing, setIsReversing] = useState(false)
 
   const loadData = useCallback(async (targetPage = 0) => {
     setIsLoading(true)
@@ -33,7 +46,9 @@ export function Transactions() {
     try {
       const [walletList, pageData] = await Promise.all([
         walletService.getWallets().catch(() => []),
-        transferService.getTransfers({ page: targetPage, size }),
+        isOversight
+          ? auditService.getAllTransfers({ page: targetPage, size })
+          : transferService.getTransfers({ page: targetPage, size }),
       ])
 
       setWallets(walletList || [])
@@ -46,11 +61,43 @@ export function Transactions() {
     } finally {
       setIsLoading(false)
     }
-  }, [size])
+  }, [size, isOversight])
 
   useEffect(() => {
     loadData(0)
   }, [loadData])
+
+  async function openTxDetails(tx) {
+    setSelectedTx(tx)
+    setTxLedger(null)
+    setTxHistory([])
+    setReverseReason('')
+    try {
+      const [ledgerData, historyData] = await Promise.all([
+        ledgerService.getTransferLedger(tx.id).catch(() => null),
+        transferService.getTransferHistory(tx.id).catch(() => []),
+      ])
+      setTxLedger(ledgerData)
+      setTxHistory(historyData || [])
+    } catch {
+      // Details modal stays visible even if sub-queries fail
+    }
+  }
+
+  async function handleReverse() {
+    if (!selectedTx || !reverseReason.trim()) return
+    setIsReversing(true)
+    setError(null)
+    try {
+      await transferService.reverseTransfer(selectedTx.id, reverseReason.trim())
+      setSelectedTx(null)
+      await loadData(page)
+    } catch (err) {
+      setError(err.message || 'Failed to reverse transfer')
+    } finally {
+      setIsReversing(false)
+    }
+  }
 
   function handlePageChange(newPage) {
     loadData(newPage)
@@ -219,7 +266,7 @@ export function Transactions() {
                     <tr
                       key={tx.id}
                       style={{ cursor: 'pointer' }}
-                      onClick={() => setSelectedTx(tx)}
+                      onClick={() => openTxDetails(tx)}
                     >
                       <td>
                         {isSender ? (
@@ -274,7 +321,7 @@ export function Transactions() {
                           className="btn btn-ghost btn-sm"
                           onClick={(e) => {
                             e.stopPropagation()
-                            setSelectedTx(tx)
+                            openTxDetails(tx)
                           }}
                           style={{ padding: '0.2rem 0.4rem', color: 'var(--muted)' }}
                           title="Inspect cryptographic ledger details"
@@ -388,6 +435,54 @@ export function Transactions() {
                   </span>
                 </div>
               </div>
+
+              {txLedger && (
+                <div style={{ background: 'var(--navy)', borderRadius: 'var(--radius-sm)', padding: '1rem', border: '1px solid var(--slate-border)', marginBottom: '1rem' }}>
+                  <div style={{ fontSize: '0.72rem', fontFamily: 'var(--font-mono)', color: 'var(--lime)', marginBottom: '0.5rem' }}>
+                    PAIRED LEDGER ENTRIES ({txLedger.balanced ? 'BALANCED' : 'UNBALANCED'})
+                  </div>
+                  {txLedger.entries.length === 0 ? (
+                    <div style={{ fontSize: '0.82rem', color: 'var(--muted)' }}>No ledger entries posted (transfer may be awaiting review or failed).</div>
+                  ) : txLedger.entries.map((entry) => (
+                    <div key={entry.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', padding: '0.25rem 0', fontFamily: 'var(--font-mono)' }}>
+                      <span>{entry.entryType} Wallet #{entry.walletId}</span>
+                      <span>{formatCurrency(entry.amount, entry.currency)} (after: {entry.balanceAfter ?? '—'})</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {txHistory.length > 0 && (
+                <div style={{ background: 'var(--navy)', borderRadius: 'var(--radius-sm)', padding: '1rem', border: '1px solid var(--slate-border)', marginBottom: '1rem' }}>
+                  <div style={{ fontSize: '0.72rem', fontFamily: 'var(--font-mono)', color: 'var(--muted)', marginBottom: '0.4rem' }}>
+                    LIFECYCLE HISTORY
+                  </div>
+                  {txHistory.map((h) => (
+                    <div key={h.id} style={{ fontSize: '0.78rem', fontFamily: 'var(--font-mono)', padding: '0.2rem 0' }}>
+                      {h.fromStatus || 'NEW'} → {h.toStatus} · {h.reason || ''}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {canReverse && selectedTx.status === 'COMPLETED' && selectedTx.transferType !== 'REVERSAL' && (
+                <div style={{ borderTop: '1px solid var(--slate-border)', paddingTop: '0.9rem' }}>
+                  <label className="form-label" htmlFor="rev-reason">Reverse Transfer (Compensating Ledger Entry)</label>
+                  <div style={{ display: 'flex', gap: '0.5rem' }}>
+                    <input
+                      id="rev-reason"
+                      className="form-input"
+                      placeholder="Reversal reason..."
+                      value={reverseReason}
+                      onChange={(e) => setReverseReason(e.target.value)}
+                    />
+                    <button className="btn btn-coral btn-sm" disabled={isReversing || !reverseReason.trim()} onClick={handleReverse}>
+                      <RotateCcw size={13} />
+                      <span>{isReversing ? '...' : 'Reverse'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>

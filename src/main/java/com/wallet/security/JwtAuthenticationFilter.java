@@ -1,5 +1,6 @@
 package com.wallet.security;
 
+import com.wallet.entity.Role;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -38,13 +39,15 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             if (jwtService.isTokenValid(jwt)) {
                 Long userId = jwtService.extractUserId(jwt);
                 String email = jwtService.extractEmail(jwt);
+                Role role = jwtService.extractRole(jwt);
 
-                if (userId != null && SecurityContextHolder.getContext().getAuthentication() == null) {
+                if (userId != null && role != null && SecurityContextHolder.getContext().getAuthentication() == null) {
                     UserPrincipal principal = new UserPrincipal(
                             userId,
                             email,
                             null,
-                            List.of(new SimpleGrantedAuthority("ROLE_USER"))
+                            role,
+                            List.of(new SimpleGrantedAuthority(role.getAuthority()))
                     );
 
                     UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(

@@ -1,5 +1,6 @@
 package com.wallet.entity;
 
+import com.wallet.exception.InvalidTransferStateException;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.DecimalMin;
@@ -15,13 +16,16 @@ import java.util.Objects;
 @Table(
         name = "transfers",
         uniqueConstraints = {
-                @UniqueConstraint(name = "uk_transfers_sender_idempotency", columnNames = {"sender_wallet_id", "idempotency_key"})
+                @UniqueConstraint(name = "uk_transfers_sender_idempotency", columnNames = {"sender_wallet_id", "idempotency_key"}),
+                @UniqueConstraint(name = "uk_transfers_reversal_of", columnNames = "reversal_of_transfer_id")
         },
         indexes = {
                 @Index(name = "idx_transfers_sender_idempotency", columnList = "sender_wallet_id, idempotency_key"),
                 @Index(name = "idx_transfers_sender_wallet", columnList = "sender_wallet_id"),
                 @Index(name = "idx_transfers_recipient_wallet", columnList = "recipient_wallet_id"),
                 @Index(name = "idx_transfers_status", columnList = "status"),
+                @Index(name = "idx_transfers_type", columnList = "transfer_type"),
+                @Index(name = "idx_transfers_reversal_of", columnList = "reversal_of_transfer_id"),
                 @Index(name = "idx_transfers_created_at", columnList = "created_at")
         }
 )
@@ -56,6 +60,22 @@ public class Transfer {
     @Column(name = "status", nullable = false, length = 20)
     private TransferStatus status = TransferStatus.PENDING;
 
+    @NotNull(message = "Transfer type is required")
+    @Enumerated(EnumType.STRING)
+    @Column(name = "transfer_type", nullable = false, length = 20)
+    private TransferType transferType = TransferType.P2P;
+
+    @Column(name = "reversal_of_transfer_id", unique = true)
+    private Long reversalOfTransferId;
+
+    @Size(max = 255)
+    @Column(name = "description", length = 255)
+    private String description;
+
+    @Size(max = 500)
+    @Column(name = "failure_reason", length = 500)
+    private String failureReason;
+
     @NotBlank(message = "Idempotency key cannot be blank")
     @Size(max = 100, message = "Idempotency key must not exceed 100 characters")
     @Column(name = "idempotency_key", nullable = false, length = 100)
@@ -63,6 +83,16 @@ public class Transfer {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+
+    @Column(name = "updated_at")
+    private Instant updatedAt;
+
+    @Column(name = "completed_at")
+    private Instant completedAt;
+
+    @Version
+    @Column(name = "version", nullable = false)
+    private Long version = 0L;
 
     public Transfer() {
     }
@@ -86,14 +116,50 @@ public class Transfer {
             throw new IllegalStateException("Sender and recipient wallets must be distinct");
         }
         if (this.createdAt == null) {
-            this.createdAt = Instant.now();
+            this.createdAt = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        }
+        if (this.updatedAt == null) {
+            this.updatedAt = this.createdAt;
         }
         if (this.status == null) {
             this.status = TransferStatus.PENDING;
         }
+        if (this.transferType == null) {
+            this.transferType = TransferType.P2P;
+        }
+        if (this.status == TransferStatus.COMPLETED && this.completedAt == null) {
+            this.completedAt = this.createdAt;
+        }
         if (this.amount != null) {
             this.amount = this.amount.setScale(4, java.math.RoundingMode.HALF_UP);
         }
+    }
+
+    @PreUpdate
+    protected void onUpdate() {
+        this.updatedAt = Instant.now();
+    }
+
+    /**
+     * Transitions this transfer to the requested status after validating the state machine.
+     */
+    public TransferStatus transitionTo(TransferStatus newStatus) {
+        if (newStatus == null) {
+            throw new InvalidTransferStateException("Target transfer status cannot be null");
+        }
+        TransferStatus current = this.status;
+        if (!current.canTransitionTo(newStatus)) {
+            throw new InvalidTransferStateException(String.format(
+                    "Invalid transfer status transition from %s to %s for transfer id %s",
+                    current, newStatus, id
+            ));
+        }
+        this.status = newStatus;
+        this.updatedAt = Instant.now();
+        if (newStatus == TransferStatus.COMPLETED) {
+            this.completedAt = this.updatedAt;
+        }
+        return current;
     }
 
     public Long getId() {
@@ -142,6 +208,50 @@ public class Transfer {
 
     public void setStatus(TransferStatus status) {
         this.status = status;
+    }
+
+    public TransferType getTransferType() {
+        return transferType != null ? transferType : TransferType.P2P;
+    }
+
+    public void setTransferType(TransferType transferType) {
+        this.transferType = transferType != null ? transferType : TransferType.P2P;
+    }
+
+    public Long getReversalOfTransferId() {
+        return reversalOfTransferId;
+    }
+
+    public void setReversalOfTransferId(Long reversalOfTransferId) {
+        this.reversalOfTransferId = reversalOfTransferId;
+    }
+
+    public String getDescription() {
+        return description;
+    }
+
+    public void setDescription(String description) {
+        this.description = description;
+    }
+
+    public String getFailureReason() {
+        return failureReason;
+    }
+
+    public void setFailureReason(String failureReason) {
+        this.failureReason = failureReason;
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
+    }
+
+    public Instant getCompletedAt() {
+        return completedAt;
+    }
+
+    public Long getVersion() {
+        return version;
     }
 
     public String getIdempotencyKey() {

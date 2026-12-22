@@ -1,99 +1,121 @@
-# FlowPay – Peer-to-Peer Digital Wallet
+# FlowPay — Digital Banking & Transaction Management Platform
 
-A peer-to-peer digital wallet built with Java, Spring Boot, and PostgreSQL, featuring secure user authentication, wallet management, and fund transfers. Implements balance validation, transaction processing, and persistent transaction records through REST APIs to ensure reliable and consistent payment operations.
+FlowPay is a full-stack digital banking and peer-to-peer payment platform built with **Java 21, Spring Boot 3.3.4, PostgreSQL, Flyway, Spring Security (JWT + RBAC), and React 19 + Vite**. It models production fintech engineering practices: an immutable double-entry ledger, idempotent atomic transfers with deterministic pessimistic locking, transaction lifecycle state machines, rule-based fraud detection and compliance review, automated reconciliation, and append-only audit logging.
 
-##  Features
+---
 
-- **User Authentication:** Secure user authentication and access to wallet operations.
-- **Wallet Management:** Manage wallet balances and user account information.
-- **Peer-to-Peer Transfers:** Transfer funds between users through backend REST APIs.
-- **Transaction Processing:** Handle financial transactions with balance validation.
-- **Transaction History:** Maintain persistent transaction records for tracking and retrieval.
-- **Database Persistence:** Store user, wallet, and transaction information using PostgreSQL.
+## Architecture
 
-## Tech Stack
-
-| Technology | Purpose |
-|---|---|
-| Java | Core application development |
-| Spring Boot | Backend development and REST APIs |
-| PostgreSQL | Relational database and transaction persistence |
-| Maven | Dependency and build management |
-| REST APIs | Client-server communication |
-
-##  Application Architecture
-
-FlowPay follows a layered backend architecture:
-
-1. **Controller Layer:** Handles incoming HTTP requests and API endpoints.
-2. **Service Layer:** Implements wallet operations, transaction processing, and business logic.
-3. **Repository Layer:** Manages database interactions and persistent storage.
-4. **Database Layer:** PostgreSQL stores user, wallet, and transaction records.
-
-## ⚙️ Getting Started
-
-### Prerequisites
-
-- Java JDK
-- PostgreSQL
-- Maven
-- Git
-
-### Installation
-
-**1. Clone the repository**
-
-```bash
-git clone <YOUR_REPOSITORY_URL>
-cd FlowPay
+```mermaid
+flowchart LR
+  UI["React 19 + Vite Web App"] -->|JWT Bearer + X-Correlation-ID| API["Spring Boot 3.3 REST API"]
+  FX["JavaFX 21 Desktop Client"] -->|JWT Bearer| API
+  API --> SEC["Spring Security + RBAC"]
+  SEC --> SVC["Services (Auth, Wallet, Transfer, Ledger, Fraud, Reconciliation, Audit)"]
+  SVC --> DB[("PostgreSQL 14+ (Flyway V1–V6)")]
+  API --> DOC["OpenAPI / Swagger UI & Actuator"]
 ```
 
-**2. Configure PostgreSQL**
+---
 
-Create a PostgreSQL database for the application.
+## Key Features
 
-```sql
-CREATE DATABASE flowpay;
-```
+- **Double-Entry Immutable Ledger**: Every balance mutation posts paired `DEBIT` and `CREDIT` rows with `balance_after` snapshots and conservation verification (`SUM(DEBIT) == SUM(CREDIT)`). JPA `@Immutable`/`@PreUpdate`/`@PreRemove` guards and PostgreSQL triggers (`V5`) prevent tampering.
+- **Reversals & Controlled Adjustments**: Completed transfers are reversed via compensating `REVERSAL` transfers (original entries are never edited/deleted; duplicate reversals blocked by a `UNIQUE` constraint). Admin adjustments also execute via double-entry postings.
+- **Atomic, Idempotent Transfers**: Deterministic ascending wallet-ID `PESSIMISTIC_WRITE` locking prevents deadlocks and overdrafts. Scoped `(sender_wallet_id, idempotency_key)` uniqueness plus pre-/post-lock checks and `DataIntegrityViolationException` fallback guarantee safe retries.
+- **Transaction Lifecycle State Machine**: Supports `PENDING`, `COMPLETED`, `FAILED`, `CANCELLED`, `FLAGGED`, and `REVERSED` with validated transitions, optimistic locking (`@Version`), and immutable `transfer_status_history`.
+- **Rule-Based Fraud Detection**: Evaluates 6 configurable rules (`LARGE_AMOUNT`, `HIGH_VELOCITY`, `RAPID_SUCCESSION`, `REPEATED_RECIPIENT`, `DAILY_LIMIT_EXCEEDED`, `REPEATED_FAILED_ATTEMPTS`) **before** any ledger postings. `MEDIUM`/`HIGH` risk transfers enter `FLAGGED` status with zero funds moved until approved by a `COMPLIANCE_ANALYST` or `ADMIN`.
+- **Automated Financial Reconciliation**: Compares stored wallet balances vs. ledger-derived balances, checks per-transfer balance conservation, reversal completeness, non-posting of flagged/failed transfers, and global debit-credit equality. Supports manual runs and optional scheduled runs with overlap protection.
+- **RBAC & Immutable Audit Logging**: `CUSTOMER`, `ADMIN`, `COMPLIANCE_ANALYST`, and `AUDITOR` roles embedded in JWT claims with method-level security. `audit_logs` records actor, action, resource, correlation ID, outcome, and before/after state (DB immutability trigger in `V3`).
+- **Observability & API Docs**: `RequestCorrelationFilter` (`X-Correlation-ID` + MDC), Spring Boot Actuator (`/actuator/health`), and Springdoc OpenAPI (`/swagger-ui.html`).
 
-**3. Configure database credentials**
+---
 
-Update the database configuration in `application.properties`:
+## RBAC Permission Matrix
 
-```properties
-spring.datasource.url=jdbc:postgresql://localhost:5432/flowpay
-spring.datasource.username=${DB_USERNAME}
-spring.datasource.password=${DB_PASSWORD}
-```
+| Capability | `CUSTOMER` | `COMPLIANCE_ANALYST` | `AUDITOR` | `ADMIN` |
+|---|:---:|:---:|:---:|:---:|
+| Own wallets, transfers, ledger | Yes | Yes | Yes | Yes |
+| Read fraud cases | — | Yes | Read-only | Yes |
+| Approve / reject fraud cases | — | Yes | — | Yes |
+| Reverse completed transfers | — | Yes | — | Yes |
+| Read reconciliation reports | — | Yes | Read-only | Yes |
+| Run reconciliation / resolve discrepancies | — | — | — | Yes |
+| Read audit logs & all transfers | — | Read-only | Read-only | Read-only |
+| Read all wallets | — | — | Read-only | Read-only |
+| Manage users, roles & adjustments | — | — | — | Yes |
 
-Configure any additional Spring Boot properties required by your implementation.
+---
 
-**4. Build and run the application**
+## Database Migrations (Flyway)
 
-Using Maven:
+| Version | Location | Summary |
+|---|---|---|
+| `V1` | `db/migration` | Baseline `users`, `wallets`, `transfers`, `ledger_entries` |
+| `V2` | `db/migration` | Adds `users.role` (`DEFAULT 'CUSTOMER'`) and `audit_logs` |
+| `V3` | `db/vendor/postgresql` | PostgreSQL role `CHECK` constraint + `audit_logs` immutability triggers |
+| `V4` | `db/migration` | Transfer lifecycle/reversal/version columns, `ledger_entries.balance_after`, `transfer_status_history` |
+| `V5` | `db/vendor/postgresql` | PostgreSQL lifecycle `CHECK` constraints + ledger/history immutability triggers |
+| `V6` | `db/migration` | `fraud_cases`, `reconciliation_runs`, `reconciliation_discrepancies` |
 
-```bash
-mvn clean install
-mvn spring-boot:run
-```
+---
 
-Alternatively, use the Maven wrapper if included in the repository:
+## API Documentation
 
+When the backend is running:
+- **Swagger UI**: `http://localhost:8080/swagger-ui.html`
+- **OpenAPI JSON**: `http://localhost:8080/v3/api-docs`
+- **Actuator Health**: `http://localhost:8080/actuator/health`
+
+---
+
+## Running Locally
+
+### Environment Variables
+| Variable | Purpose | Default |
+|---|---|---|
+| `DB_URL` | PostgreSQL JDBC URL | `jdbc:postgresql://localhost:5432/p2p_wallet` |
+| `DB_USERNAME` | PostgreSQL username | `srinidhi` |
+| `DB_PASSWORD` | PostgreSQL password | *(required)* |
+| `JWT_SECRET` | HMAC-SHA256 secret (≥ 32 chars) | *(required)* |
+| `CORS_ALLOWED_ORIGINS` | Comma-separated allowed origins | `http://localhost:5173,http://localhost:3000` |
+| `DEMO_DEPOSIT_ENABLED` | Enables demo deposit outside `prod` | `true` |
+| `FRAUD_ENABLED` | Enables rule-based fraud checks | `true` |
+| `RECON_SCHEDULING_ENABLED` | Enables cron reconciliation job | `false` |
+
+### Backend
 ```bash
 ./mvnw spring-boot:run
 ```
 
-##  Transaction Workflow
+### Frontend
+```bash
+cd frontend
+npm install
+npm run dev
+```
 
-A typical peer-to-peer transfer follows this workflow:
+### Docker Compose
+Create a `.env` file with `DB_PASSWORD` and `JWT_SECRET` (≥ 32 characters), then run:
+```bash
+docker compose up --build
+```
+- Frontend: `http://localhost:3000`
+- Backend API: `http://localhost:8080`
+- Swagger UI: `http://localhost:8080/swagger-ui.html`
 
-1. The user initiates a transfer request.
-2. The backend authenticates the request.
-3. The system validates the sender's available balance.
-4. The transfer is processed according to the application's transaction logic.
-5. Updated wallet balances and transaction records are persisted in PostgreSQL.
-6. The transaction result is returned through the REST API.
+---
 
-**FlowPay** demonstrates backend development, REST API design, relational database management, and financial transaction processing through a peer-to-peer payment application.
+## Testing
 
-**Domain:** FinTech | Digital Payments | Backend Engineering
+```bash
+# Backend unit & integration tests (H2 PostgreSQL compatibility mode)
+./mvnw test
+
+# Frontend lint & production build
+cd frontend
+npm run lint
+npm run build
+```
+
+> **Note**: Automated backend tests run against H2 in PostgreSQL compatibility mode. PostgreSQL-specific PL/pgSQL triggers and `CHECK` constraints (`V3`, `V5`) should be verified against a live PostgreSQL instance (Docker/Testcontainers is not bundled in the default test run).
