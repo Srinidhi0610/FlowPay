@@ -74,6 +74,13 @@ public class FraudCaseService {
         return FraudCaseResponse.fromEntity(fraudCase);
     }
 
+    private static void assertIndependentReviewer(Long reviewerId, Transfer transfer) {
+        if (reviewerId != null && (reviewerId.equals(transfer.getSenderWallet().getOwner().getId())
+                || reviewerId.equals(transfer.getRecipientWallet().getOwner().getId()))) {
+            throw new com.wallet.exception.UnauthorizedAccessException("You cannot review your own transfer");
+        }
+    }
+
     @Transactional
     public FraudCaseResponse approveCase(Long reviewerId, Long caseId, FraudDecisionRequest request) {
         FraudCase fraudCase = fraudCaseRepository.findById(caseId)
@@ -84,6 +91,7 @@ public class FraudCaseService {
         }
 
         Transfer transfer = fraudCase.getTransfer();
+        assertIndependentReviewer(reviewerId, transfer);
         if (transfer.getStatus() != TransferStatus.FLAGGED) {
             throw new InvalidTransferStateException("Transfer " + transfer.getId() + " is not in FLAGGED status (" + transfer.getStatus() + ")");
         }
@@ -166,6 +174,7 @@ public class FraudCaseService {
         }
 
         Transfer transfer = fraudCase.getTransfer();
+        assertIndependentReviewer(reviewerId, transfer);
         if (transfer.getStatus() != TransferStatus.FLAGGED) {
             throw new InvalidTransferStateException("Transfer " + transfer.getId() + " is not in FLAGGED status (" + transfer.getStatus() + ")");
         }

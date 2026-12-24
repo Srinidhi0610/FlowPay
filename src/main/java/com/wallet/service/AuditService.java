@@ -155,10 +155,7 @@ public class AuditService {
         var attrs = RequestContextHolder.getRequestAttributes();
         if (attrs instanceof ServletRequestAttributes servletAttrs) {
             HttpServletRequest request = servletAttrs.getRequest();
-            String forwarded = request.getHeader("X-Forwarded-For");
-            if (forwarded != null && !forwarded.isBlank()) {
-                return truncate(forwarded.split(",")[0].trim(), 64);
-            }
+            // Forwarded headers are resolved by Tomcat, and only when they come from a trusted proxy
             return truncate(request.getRemoteAddr(), 64);
         }
         return null;

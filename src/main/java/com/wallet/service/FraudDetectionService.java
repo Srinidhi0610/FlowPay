@@ -114,7 +114,8 @@ public class FraudDetectionService {
 
         // Rule 6: Repeated failed transactions
         Instant failedSince = now.minus(Duration.ofMinutes(properties.getFailedAttemptsWindowMinutes()));
-        long failedCount = transferRepository.countRecentFailedBySenderWallet(senderWallet.getId(), failedSince);
+        long failedCount = transferRepository.countRecentFailedBySenderWallet(senderWallet.getId(), failedSince)
+                + transferRepository.countRecentRefusedAttempts(String.valueOf(senderWallet.getId()), failedSince);
         if (failedCount >= properties.getFailedAttemptsThreshold()) {
             score += SCORE_REPEATED_FAILED_ATTEMPTS;
             triggered.add(RULE_REPEATED_FAILED_ATTEMPTS);

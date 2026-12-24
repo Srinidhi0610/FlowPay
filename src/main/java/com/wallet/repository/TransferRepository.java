@@ -94,4 +94,16 @@ public interface TransferRepository extends JpaRepository<Transfer, Long> {
     long countRecentFailedBySenderWallet(
             @Param("senderWalletId") Long senderWalletId,
             @Param("since") Instant since);
+
+    /** Counts transfer attempts from a wallet that were refused and rolled back (kept in the audit log). */
+    @org.springframework.data.jpa.repository.Query("""
+            SELECT COUNT(a) FROM AuditLog a
+            WHERE a.action = com.wallet.entity.AuditAction.TRANSFER_FAILED
+              AND a.resourceType = 'WALLET'
+              AND a.resourceId = :walletId
+              AND a.createdAt >= :since
+            """)
+    long countRecentRefusedAttempts(
+            @org.springframework.data.repository.query.Param("walletId") String walletId,
+            @org.springframework.data.repository.query.Param("since") java.time.Instant since);
 }

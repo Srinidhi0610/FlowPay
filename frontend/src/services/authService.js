@@ -54,9 +54,12 @@ export const authService = {
   },
 
   /**
-   * Logout user by removing stored tokens.
+   * Logout user: revoke the token on the server, then remove it locally.
+   * Local logout still happens when the server cannot be reached.
    */
   logout() {
+    // The request reads the stored token before clearAuthStorage() removes it
+    apiRequest('/auth/logout', { method: 'POST' }).catch(() => {})
     clearAuthStorage()
   },
 }

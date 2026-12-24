@@ -31,7 +31,7 @@ class FlywayMigrationIntegrationTest {
                 .load();
 
         var result = flyway.migrate();
-        assertEquals(4, result.migrationsExecuted);
+        assertEquals(5, result.migrationsExecuted);
 
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
         Integer usersCount = jdbc.queryForObject("SELECT COUNT(*) FROM users", Integer.class);
@@ -71,7 +71,7 @@ class FlywayMigrationIntegrationTest {
                 .load();
 
         var result = flyway.migrate();
-        assertEquals(3, result.migrationsExecuted, "V2, V4, and V6 should execute on baselined existing DB");
+        assertEquals(4, result.migrationsExecuted, "V2, V4, V6 and V7 should execute on baselined existing DB");
 
         String role = jdbc.queryForObject(
                 "SELECT role FROM users WHERE email = ?", String.class, "legacy@example.com");

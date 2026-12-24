@@ -329,12 +329,14 @@ class RbacAndAuditIntegrationTest {
     @Test
     @DisplayName("Demo faucet rejects deposit when balance is insufficient instead of silently mutating balance")
     void demoFaucetNeverAutoReplenishesWithoutLedgerEntry() throws Exception {
-        User faucetUser = userRepository.save(new User(
+        User faucetUser = new User(
                 WalletService.DEMO_FAUCET_NAME,
                 WalletService.DEMO_FAUCET_EMAIL,
                 passwordEncoder.encode("UnusedStrongPass123!"),
                 Role.CUSTOMER
-        ));
+        );
+        faucetUser.setSystemAccount(true);
+        faucetUser = userRepository.save(faucetUser);
         Wallet lowFaucet = walletRepository.save(new Wallet(faucetUser, "USD", new BigDecimal("5.0000")));
 
         mockMvc.perform(post("/api/wallets/" + customerWallet.getId() + "/deposit")
