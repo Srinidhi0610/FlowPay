@@ -1,5 +1,6 @@
 package com.wallet.service;
 
+import com.wallet.security.LoginRateLimiter;
 import com.wallet.dto.AuthResponse;
 import com.wallet.dto.LoginRequest;
 import com.wallet.dto.RegisterRequest;
@@ -31,22 +32,25 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final AuditService auditService;
+    private final LoginRateLimiter loginRateLimiter;
 
     public AuthService(UserRepository userRepository,
                        PasswordEncoder passwordEncoder,
                        JwtService jwtService) {
-        this(userRepository, passwordEncoder, jwtService, null);
+        this(userRepository, passwordEncoder, jwtService, null, new LoginRateLimiter());
     }
 
     @Autowired
     public AuthService(UserRepository userRepository,
                        PasswordEncoder passwordEncoder,
                        JwtService jwtService,
-                       @Autowired(required = false) AuditService auditService) {
+                       @Autowired(required = false) AuditService auditService,
+                       LoginRateLimiter loginRateLimiter) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.auditService = auditService;
+        this.loginRateLimiter = loginRateLimiter;
     }
 
     @Transactional
@@ -56,6 +60,10 @@ public class AuthService {
         }
 
         String normalizedEmail = normalizeEmail(request.getEmail());
+
+        if (normalizedEmail.endsWith(WalletService.SYSTEM_EMAIL_DOMAIN)) {
+            throw new IllegalArgumentException("This email address is reserved");
+        }
 
         if (userRepository.existsByEmail(normalizedEmail)) {
             throw new DuplicateEmailException("Email is already registered: " + normalizedEmail);
@@ -90,7 +98,8 @@ public class AuthService {
         return new AuthResponse(token, "Bearer", expiresInSeconds, UserResponse.fromEntity(user));
     }
 
-    @Transactional(readOnly = true)
+    // Deliberately not transactional: holding a connection here while the audit row opens a second one
+    // lets a burst of logins exhaust the pool.
     public AuthResponse login(LoginRequest request) {
         if (request == null) {
             throw new IllegalArgumentException("Login request cannot be null");
@@ -98,9 +107,12 @@ public class AuthService {
 
         String normalizedEmail = normalizeEmail(request.getEmail());
 
+        loginRateLimiter.assertAllowed(normalizedEmail);
+
         User user = userRepository.findByEmail(normalizedEmail).orElse(null);
 
-        if (user == null || !passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
+        if (user == null || user.isSystemAccount() || !passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
+            loginRateLimiter.recordFailure(normalizedEmail);
             if (auditService != null) {
                 auditService.recordInNewTransaction(
                         user != null ? user.getId() : null,
@@ -116,6 +128,7 @@ public class AuthService {
             log.warn("Authentication failure for email={}", normalizedEmail);
             throw new InvalidCredentialsException("Invalid email or password");
         }
+        loginRateLimiter.recordSuccess(normalizedEmail);
 
         if (auditService != null) {
             auditService.recordInNewTransaction(
@@ -135,6 +148,12 @@ public class AuthService {
         long expiresInSeconds = jwtService.getExpirationMs() / 1000;
 
         return new AuthResponse(token, "Bearer", expiresInSeconds, UserResponse.fromEntity(user));
+    }
+
+    /** Revokes every token issued to this user so far. */
+    @Transactional
+    public void logout(Long userId) {
+        userRepository.findById(userId).ifPresent(User::revokeTokens);
     }
 
     @Transactional(readOnly = true)

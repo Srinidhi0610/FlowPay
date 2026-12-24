@@ -30,8 +30,8 @@ public interface LedgerEntryRepository extends JpaRepository<LedgerEntry, Long> 
             WHERE l.wallet.id = :walletId
               AND (:transferType IS NULL OR l.transfer.transferType = :transferType)
               AND (:entryType IS NULL OR l.entryType = :entryType)
-              AND (:fromTime IS NULL OR l.createdAt >= :fromTime)
-              AND (:toTime IS NULL OR l.createdAt <= :toTime)
+              AND (cast(:fromTime as Instant) IS NULL OR l.createdAt >= :fromTime)
+              AND (cast(:toTime as Instant) IS NULL OR l.createdAt <= :toTime)
             """)
     Page<LedgerEntry> searchByWallet(
             @Param("walletId") Long walletId,

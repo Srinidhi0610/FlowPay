@@ -38,16 +38,19 @@ import java.util.Map;
 public class SecurityConfig {
 
     private final JwtService jwtService;
+    private final com.wallet.repository.UserRepository userRepository;
     private final JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
     private final String allowedOrigins;
     private final ObjectMapper objectMapper;
 
     public SecurityConfig(
             @Autowired(required = false) JwtService jwtService,
+                          com.wallet.repository.UserRepository userRepository,
             @Autowired(required = false) JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint,
             @Value("${app.cors.allowed-origins:http://localhost:5173,http://localhost:3000}") String allowedOrigins,
             @Autowired(required = false) ObjectMapper objectMapper) {
         this.jwtService = jwtService;
+        this.userRepository = userRepository;
         this.jwtAuthenticationEntryPoint = jwtAuthenticationEntryPoint;
         this.allowedOrigins = allowedOrigins;
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
@@ -119,7 +122,7 @@ public class SecurityConfig {
                 });
 
         if (jwtService != null) {
-            http.addFilterBefore(new JwtAuthenticationFilter(jwtService), UsernamePasswordAuthenticationFilter.class);
+            http.addFilterBefore(new JwtAuthenticationFilter(jwtService, userRepository), UsernamePasswordAuthenticationFilter.class);
         }
 
         return http.build();

@@ -389,17 +389,21 @@ public class SendMoneyView extends StackPane {
 
         receiptCard.getChildren().clear();
 
+        boolean settled = "COMPLETED".equalsIgnoreCase(transfer.getStatus());
+
         StackPane checkCircle = new StackPane();
         checkCircle.setStyle("-fx-background-color: rgba(200, 241, 105, 0.14); -fx-border-color: rgba(200, 241, 105, 0.35); -fx-border-width: 1; -fx-border-radius: 32px; -fx-background-radius: 32px; -fx-min-width: 64px; -fx-min-height: 64px;");
         checkCircle.getChildren().add(Icons.checkCircle(Icons.LIME, 36));
 
-        Label tag = new Label("DOUBLE-ENTRY COMMIT CONFIRMED");
+        Label tag = new Label(settled ? "DOUBLE-ENTRY COMMIT CONFIRMED" : "NO FUNDS MOVED YET");
         tag.setStyle("-fx-font-family: 'Consolas', monospace; -fx-font-size: 10px; -fx-text-fill: #C8F169; -fx-font-weight: 700;");
 
-        Label heading = new Label("Transfer Settled");
+        Label heading = new Label(settled ? "Transfer Settled" : "Transfer Under Review");
         heading.setStyle("-fx-font-size: 24px; -fx-font-weight: 800; -fx-text-fill: #F5F1E8;");
 
-        Label desc = new Label("Funds moved atomically across locked ledger partitions");
+        Label desc = new Label(settled
+                ? "Funds moved atomically across locked ledger partitions"
+                : "This transfer is held for a fraud review. Your balance has not changed.");
         desc.setStyle("-fx-font-size: 12.5px; -fx-text-fill: #AAB5C6;");
 
         Label amountVal = new Label(Formatters.formatCurrency(transfer.getAmount(), transfer.getCurrency()));

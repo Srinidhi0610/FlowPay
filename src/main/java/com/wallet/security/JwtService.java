@@ -52,6 +52,7 @@ public class JwtService {
                 .claim("email", user.getEmail())
                 .claim("name", user.getName())
                 .claim("role", role.name())
+                .claim("tv", user.getTokenVersion())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(expiry))
                 .signWith(signingKey)
@@ -74,6 +75,11 @@ public class JwtService {
     public Long extractUserId(String token) {
         String subject = extractAllClaims(token).getSubject();
         return subject != null ? Long.parseLong(subject) : null;
+    }
+
+    public int extractTokenVersion(String token) {
+        Integer version = extractAllClaims(token).get("tv", Integer.class);
+        return version != null ? version : 0;
     }
 
     public String extractEmail(String token) {

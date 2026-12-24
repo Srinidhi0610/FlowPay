@@ -43,6 +43,22 @@ public class WalletService {
     public static final String DEMO_FAUCET_NAME = "Demo Treasury Faucet";
     public static final BigDecimal INITIAL_TREASURY_BALANCE = new BigDecimal("1000000000.0000");
 
+    public static final String SYSTEM_EMAIL_DOMAIN = "@system.local";
+
+    static User newTreasuryUser() {
+        User treasury = new User(DEMO_FAUCET_NAME, DEMO_FAUCET_EMAIL, "!disabled");
+        treasury.setSystemAccount(true);
+        return treasury;
+    }
+
+    /** Refuses to treat a normal, login-capable account as the treasury. */
+    static User requireTreasury(User user) {
+        if (!user.isSystemAccount()) {
+            throw new IllegalStateException("The treasury email belongs to a normal account; investigate before continuing");
+        }
+        return user;
+    }
+
     private final WalletRepository walletRepository;
     private final UserRepository userRepository;
     private final TransferRepository transferRepository;
@@ -69,7 +85,7 @@ public class WalletService {
                          LedgerEntryRepository ledgerEntryRepository,
                          @Autowired(required = false) AuditService auditService,
                          @Autowired(required = false) Environment environment,
-                         @Value("${app.demo.deposit-enabled:true}") boolean demoDepositEnabled) {
+                         @Value("${app.demo.deposit-enabled:false}") boolean demoDepositEnabled) {
         this.walletRepository = walletRepository;
         this.userRepository = userRepository;
         this.transferRepository = transferRepository;
@@ -89,6 +105,12 @@ public class WalletService {
         }
 
         String normalizedCurrency = request.currency().trim().toUpperCase(Locale.ROOT);
+
+        try {
+            java.util.Currency.getInstance(normalizedCurrency);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("Unknown ISO 4217 currency code: " + normalizedCurrency);
+        }
 
         if (walletRepository.findByOwnerIdAndCurrency(userId, normalizedCurrency).isPresent()) {
             throw new DuplicateWalletException(String.format(
@@ -209,11 +231,7 @@ public class WalletService {
         // Retrieve or initialize the Demo Treasury Faucet system user
         User faucetUser = userRepository.findByEmail(DEMO_FAUCET_EMAIL)
                 .orElseGet(() -> {
-                    User newUser = new User(
-                            DEMO_FAUCET_NAME,
-                            DEMO_FAUCET_EMAIL,
-                            "$2a$10$e8w.YwGq4vLw1c3Z.Dymkeo2R1nQ7Vp4qGk0GfV/x9vW5hYmX9fO2"
-                    );
+                    User newUser = newTreasuryUser();
                     try {
                         return userRepository.save(newUser);
                     } catch (DataIntegrityViolationException ex) {
@@ -221,6 +239,8 @@ public class WalletService {
                                 .orElseThrow(() -> new IllegalStateException("Failed to retrieve treasury faucet user", ex));
                     }
                 });
+
+        requireTreasury(faucetUser);
 
         // Retrieve or initialize the Treasury Faucet wallet for the requested currency
         Wallet initialFaucetWallet = walletRepository.findByOwnerIdAndCurrency(faucetUser.getId(), currency)

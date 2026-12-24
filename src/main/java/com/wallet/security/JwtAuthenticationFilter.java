@@ -1,5 +1,7 @@
 package com.wallet.security;
 
+import com.wallet.entity.User;
+import com.wallet.repository.UserRepository;
 import com.wallet.entity.Role;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -22,9 +24,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final String BEARER_PREFIX = "Bearer ";
 
     private final JwtService jwtService;
+    private final UserRepository userRepository;
 
-    public JwtAuthenticationFilter(JwtService jwtService) {
+    public JwtAuthenticationFilter(JwtService jwtService, UserRepository userRepository) {
         this.jwtService = jwtService;
+        this.userRepository = userRepository;
     }
 
     @Override
@@ -38,13 +42,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (StringUtils.hasText(jwt)) {
             if (jwtService.isTokenValid(jwt)) {
                 Long userId = jwtService.extractUserId(jwt);
-                String email = jwtService.extractEmail(jwt);
-                Role role = jwtService.extractRole(jwt);
+                // Read the account on every request so role changes, revocation and deletion apply at once
+                User user = userId != null ? userRepository.findById(userId).orElse(null) : null;
 
-                if (userId != null && role != null && SecurityContextHolder.getContext().getAuthentication() == null) {
+                if (user != null
+                        && !user.isSystemAccount()
+                        && user.getTokenVersion() == jwtService.extractTokenVersion(jwt)
+                        && SecurityContextHolder.getContext().getAuthentication() == null) {
+                    Role role = user.getRole();
                     UserPrincipal principal = new UserPrincipal(
-                            userId,
-                            email,
+                            user.getId(),
+                            user.getEmail(),
                             null,
                             role,
                             List.of(new SimpleGrantedAuthority(role.getAuthority()))

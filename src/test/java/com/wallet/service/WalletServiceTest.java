@@ -157,6 +157,7 @@ class WalletServiceTest {
         userWallet.setId(10L);
 
         User faucetUser = new User("Demo Treasury Faucet", "demo.faucet@system.local", "dummy");
+        faucetUser.setSystemAccount(true);
         faucetUser.setId(999L);
         Wallet faucetWallet = new Wallet(faucetUser, "USD", new BigDecimal("1000000.0000"));
         faucetWallet.setId(99L);

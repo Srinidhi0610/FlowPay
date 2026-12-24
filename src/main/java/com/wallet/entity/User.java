@@ -50,6 +50,14 @@ public class User {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    /** Internal accounts (such as the treasury) can never log in or be registered. */
+    @Column(name = "system_account", nullable = false)
+    private boolean systemAccount = false;
+
+    /** Tokens carry this value; raising it revokes every token issued before. */
+    @Column(name = "token_version", nullable = false)
+    private int tokenVersion = 0;
+
     @OneToMany(mappedBy = "owner", fetch = FetchType.LAZY)
     private List<Wallet> wallets = new ArrayList<>();
 
@@ -115,6 +123,22 @@ public class User {
 
     public void setRole(Role role) {
         this.role = role != null ? role : Role.CUSTOMER;
+    }
+
+    public boolean isSystemAccount() {
+        return systemAccount;
+    }
+
+    public void setSystemAccount(boolean systemAccount) {
+        this.systemAccount = systemAccount;
+    }
+
+    public int getTokenVersion() {
+        return tokenVersion;
+    }
+
+    public void revokeTokens() {
+        this.tokenVersion++;
     }
 
     public Instant getCreatedAt() {

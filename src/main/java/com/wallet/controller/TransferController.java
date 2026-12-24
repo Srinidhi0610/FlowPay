@@ -1,5 +1,9 @@
 package com.wallet.controller;
 
+import com.wallet.exception.CurrencyMismatchException;
+import com.wallet.exception.InsufficientBalanceException;
+import com.wallet.entity.AuditAction;
+import com.wallet.service.AuditService;
 import com.wallet.dto.ReversalRequest;
 import com.wallet.dto.TransferRequest;
 import com.wallet.dto.TransferResponse;
@@ -23,9 +27,11 @@ import java.util.List;
 public class TransferController {
 
     private final TransferService transferService;
+    private final AuditService auditService;
 
-    public TransferController(TransferService transferService) {
+    public TransferController(TransferService transferService, AuditService auditService) {
         this.transferService = transferService;
+        this.auditService = auditService;
     }
 
     @PostMapping
@@ -35,8 +41,14 @@ public class TransferController {
         if (principal == null) {
             throw new InvalidCredentialsException("Unauthenticated request");
         }
-        TransferResponse response = transferService.transfer(principal.getId(), request);
-        return ResponseEntity.ok(response);
+        try {
+            return ResponseEntity.ok(transferService.transfer(principal.getId(), request));
+        } catch (InsufficientBalanceException | CurrencyMismatchException ex) {
+            // The transfer has rolled back; keep a record so the repeated-failures fraud rule can see it
+            auditService.recordInNewTransaction(principal.getId(), AuditAction.TRANSFER_FAILED, "WALLET",
+                    String.valueOf(request.senderWalletId()), "FAILURE", null, null, ex.getClass().getSimpleName());
+            throw ex;
+        }
     }
 
     @GetMapping("/{id}")

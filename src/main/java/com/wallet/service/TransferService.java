@@ -284,6 +284,12 @@ public class TransferService {
         return transfer(null, request);
     }
 
+    private static void assertNotOwner(Long actorUserId, Wallet wallet, String message) {
+        if (actorUserId != null && Objects.equals(wallet.getOwner().getId(), actorUserId)) {
+            throw new UnauthorizedAccessException(message);
+        }
+    }
+
     /**
      * Reverses a COMPLETED transfer by creating a compensating REVERSAL transfer and paired
      * ledger entries without ever modifying or deleting original ledger entries.
@@ -326,6 +332,9 @@ public class TransferService {
 
         Wallet originalSenderWallet = firstWallet.getId().equals(originalSenderId) ? firstWallet : secondWallet;
         Wallet originalRecipientWallet = firstWallet.getId().equals(originalRecipientId) ? firstWallet : secondWallet;
+
+        assertNotOwner(actorUserId, originalSenderWallet, "You cannot reverse your own transfer");
+        assertNotOwner(actorUserId, originalRecipientWallet, "You cannot reverse your own transfer");
 
         // Re-check under lock to prevent duplicate concurrent reversal
         if (original.getStatus() == TransferStatus.REVERSED || transferRepository.existsByReversalOfTransferId(originalTransferId)) {
@@ -431,12 +440,8 @@ public class TransferService {
         }
 
         User treasuryUser = userRepository.findByEmail(WalletService.DEMO_FAUCET_EMAIL)
-                .orElseGet(() -> userRepository.save(new User(
-                        WalletService.DEMO_FAUCET_NAME,
-                        WalletService.DEMO_FAUCET_EMAIL,
-                        "$2a$10$e8w.YwGq4vLw1c3Z.Dymkeo2R1nQ7Vp4qGk0GfV/x9vW5hYmX9fO2",
-                        Role.CUSTOMER
-                )));
+                .orElseGet(() -> userRepository.save(WalletService.newTreasuryUser()));
+        WalletService.requireTreasury(treasuryUser);
 
         Wallet initialTreasury = walletRepository.findByOwnerIdAndCurrency(treasuryUser.getId(), normalizedCurrency)
                 .orElseGet(() -> walletRepository.save(new Wallet(
@@ -476,6 +481,21 @@ public class TransferService {
 
         Wallet senderWallet = firstWallet.getId().equals(senderId) ? firstWallet : secondWallet;
         Wallet recipientWallet = firstWallet.getId().equals(recipientId) ? firstWallet : secondWallet;
+
+        Wallet targetWallet = senderWallet.getId().equals(request.targetWalletId()) ? senderWallet : recipientWallet;
+        assertNotOwner(adminUserId, targetWallet, "You cannot adjust your own wallet");
+
+        // Repeat the idempotency check now that the wallets are locked
+        Optional<Transfer> postLockExisting = transferRepository
+                .findBySenderWalletIdAndIdempotencyKey(senderId, request.idempotencyKey().trim());
+        if (postLockExisting.isPresent()) {
+            Transfer existing = postLockExisting.get();
+            if (Objects.equals(existing.getRecipientWallet().getId(), recipientId)
+                    && existing.getAmount().compareTo(amount) == 0) {
+                return TransferResponse.fromEntity(existing);
+            }
+            throw new IdempotencyConflictException("Idempotency key was already used for a different adjustment payload");
+        }
 
         if (senderWallet.getBalance().compareTo(amount) < 0) {
             throw new InsufficientBalanceException(String.format(

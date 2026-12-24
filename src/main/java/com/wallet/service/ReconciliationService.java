@@ -58,7 +58,7 @@ public class ReconciliationService {
     /**
      * Executes a full system-wide reconciliation run. Guarded against overlapping executions.
      */
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public ReconciliationRunResponse runReconciliation(ReconciliationType type, Long actorUserId) {
         if (!running.compareAndSet(false, true)) {
             ReconciliationRun skipped = new ReconciliationRun(type, actorUserId);
@@ -124,7 +124,15 @@ public class ReconciliationService {
                     && WalletService.DEMO_FAUCET_EMAIL.equalsIgnoreCase(wallet.getOwner().getEmail());
 
             if (isTreasuryFaucet) {
-                // Skip customer wallet mismatch check on the external treasury issuance wallet
+                // The treasury opens with a fixed reserve, so its balance must equal reserve plus ledger movement
+                BigDecimal expected = WalletService.INITIAL_TREASURY_BALANCE.add(derived);
+                if (stored.compareTo(expected) != 0) {
+                    discrepancies.add(new ReconciliationDiscrepancy(
+                            run, "TREASURY_BALANCE_MISMATCH", DiscrepancySeverity.CRITICAL, "WALLET", wallet.getId(),
+                            expected, stored, stored.subtract(expected),
+                            String.format("Treasury wallet #%d (%s) stored balance %s differs from expected balance %s",
+                                    wallet.getId(), wallet.getCurrency(), stored, expected)));
+                }
             } else if (!walletEntries.isEmpty() && stored.compareTo(derived) != 0) {
                 BigDecimal diff = stored.subtract(derived);
                 discrepancies.add(new ReconciliationDiscrepancy(
@@ -143,7 +151,7 @@ public class ReconciliationService {
                 discrepancies.add(new ReconciliationDiscrepancy(
                         run,
                         "UNLEDGERED_OPENING_BALANCE",
-                        DiscrepancySeverity.LOW,
+                        DiscrepancySeverity.CRITICAL,
                         "WALLET",
                         wallet.getId(),
                         BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP),

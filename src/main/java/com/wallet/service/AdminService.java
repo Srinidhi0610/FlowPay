@@ -61,7 +61,12 @@ public class AdminService {
             }
         }
 
+        if (target.isSystemAccount()) {
+            throw new IllegalArgumentException("System accounts cannot be given a role");
+        }
+
         target.setRole(newRole);
+        target.revokeTokens();
         User saved = userRepository.save(target);
 
         auditService.record(
